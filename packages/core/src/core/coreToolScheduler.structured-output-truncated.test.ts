@@ -110,12 +110,14 @@ async function completeTruncationCall(
   args: Record<string, unknown>,
   promptId: string,
   wasOutputTruncated: boolean,
+  flags: Partial<ToolCallRequestInfo> = {},
 ): Promise<ToolCall> {
   const { scheduler, onAllToolCallsComplete } =
     createTruncationTestScheduler(tool);
   await scheduleBatch(scheduler, {
     ...toolRequest('1', tool.name, args, promptId),
     wasOutputTruncated,
+    ...flags,
   });
   await vi.waitFor(() => expect(onAllToolCallsComplete).toHaveBeenCalled());
   const completedCalls = firstBatch(onAllToolCallsComplete);
@@ -130,6 +132,7 @@ describe('CoreToolScheduler truncated structured_output protection', () => {
       { files: ['a.ts', 'b.ts', 'c.t'] },
       'prompt-id-structured-truncated',
       true,
+      { hadIncompleteArguments: true },
     );
     expectStatus(completedCall, 'error');
     const message = completedCall.response.error?.message ?? '';
@@ -198,6 +201,7 @@ describe('CoreToolScheduler truncated structured_output protection', () => {
           `prompt-id-structured-${i}`,
         ),
         wasOutputTruncated: true,
+        hadIncompleteArguments: true,
         outputBudgetAtTruncation: { usedTokens: 4096, limitTokens: 4096 },
       });
       await vi.waitFor(() =>
@@ -210,6 +214,8 @@ describe('CoreToolScheduler truncated structured_output protection', () => {
 
     expect(messages[0]).toContain('truncated due to max_tokens limit');
     expect(messages[0]).toContain('used 4096 of the 4096-token output limit');
+    expect(messages[0]).not.toContain('No single response can carry');
+    expect(messages[0]).not.toContain('size each part');
     expect(messages[0]).not.toContain('RETRY LOOP DETECTED');
     expect(messages[1]).not.toContain('RETRY LOOP DETECTED');
     expect(messages[2]).toContain('RETRY LOOP DETECTED');
@@ -252,6 +258,16 @@ describe('CoreToolScheduler truncated structured_output protection', () => {
     expect(messages[2]).toContain('incomplete structured_output');
     expect(messages[2]).not.toContain('incomplete file write');
     expect(messages[2]).not.toContain('truncated');
+  });
+
+  it('accepts a complete structured_output call in a truncated response', async () => {
+    const completedCall = await completeTruncationCall(
+      structuredOutputTool(),
+      { files: ['a.ts', 'b.ts'] },
+      'prompt-id-structured-complete-under-max-tokens',
+      true,
+    );
+    expect(completedCall.status).toBe('success');
   });
 
   it('allows a complete structured_output call when no truncation was flagged', async () => {

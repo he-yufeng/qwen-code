@@ -24,7 +24,10 @@ import {
   StreamLifetimeExceededError,
 } from './pipeline.js';
 import { OpenAIContentConverter } from './converter.js';
-import { toolCallArgumentsWereIncomplete } from '../incomplete-tool-call-args.js';
+import {
+  markToolCallArgumentsIncomplete,
+  toolCallArgumentsWereIncomplete,
+} from '../incomplete-tool-call-args.js';
 import { openaiRequestCaptureContext } from './requestCaptureContext.js';
 import { observeRequestDispatch } from '../loggingContentGenerator/request-dispatch.js';
 import { StreamingToolCallParser } from './streamingToolCallParser.js';
@@ -6487,7 +6490,7 @@ describe('ContentGenerationPipeline', () => {
       function arrangeReferenceStream(opts: {
         trailingCompletionTokens?: number;
         /** Emit the repaired call in the parked finish response, as the real
-         * converter does, so the settle path has parts to mark. */
+         * converter does (including its per-call incomplete marker). */
         withRepairedToolCall?: boolean;
       }) {
         const argsChunk = {
@@ -6529,22 +6532,24 @@ describe('ContentGenerationPipeline', () => {
         } as unknown as OpenAI.Chat.ChatCompletionChunk;
 
         const finishResponse = new GenerateContentResponse();
+        const repairedFunctionCall = {
+          id: 'call_1',
+          name: 'read_file',
+          args: {
+            file_path: '/tmp/ad01.yml',
+            limit: { file_path: '/tmp/node01.yml', limit: null },
+          },
+        };
+        if (opts.withRepairedToolCall) {
+          markToolCallArgumentsIncomplete([
+            { functionCall: repairedFunctionCall },
+          ]);
+        }
         finishResponse.candidates = [
           {
             content: {
               parts: opts.withRepairedToolCall
-                ? [
-                    {
-                      functionCall: {
-                        id: 'call_1',
-                        name: 'read_file',
-                        args: {
-                          file_path: '/tmp/ad01.yml',
-                          limit: { file_path: '/tmp/node01.yml', limit: null },
-                        },
-                      },
-                    },
-                  ]
+                ? [{ functionCall: repairedFunctionCall }]
                 : [],
               role: 'model',
             },

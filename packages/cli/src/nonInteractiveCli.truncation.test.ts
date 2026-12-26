@@ -18,6 +18,7 @@ import {
   LlmEventType,
   OutputFormat,
   SendMessageType,
+  ToolErrorType,
   ToolNames,
 } from '@qwen-code/qwen-code-core';
 import { FinishReason } from '@google/genai';
@@ -663,6 +664,95 @@ describe('headless output truncation', () => {
         mockSettings,
         'Emit structured output',
         'prompt-structured-truncated',
+      ),
+    ).resolves.toBe(1);
+
+    expect(mockCoreExecuteToolCall).toHaveBeenCalledOnce();
+    expect(mockLlmClient.sendMessageStream).toHaveBeenCalledOnce();
+    const frames = processStdoutSpy.mock.calls.flatMap(
+      ([chunk]) => JSON.parse(String(chunk)) as CLIMessage[],
+    );
+    const results = frames.filter((frame) => frame.type === 'result');
+    expect(results).toMatchObject([
+      {
+        is_error: true,
+        subtype: 'error_during_execution',
+        terminal_reason: 'max_tokens',
+        error: { message: 'Response truncated due to token limits.' },
+      },
+    ]);
+    expect(results[0]).not.toHaveProperty('structured_result');
+  });
+
+  it('emits the max_tokens envelope when a truncated structured_output submission is rejected', async () => {
+    useSharedLoopWithModToolHooks();
+    vi.mocked(mockConfig.getJsonSchema).mockReturnValue({
+      type: 'object',
+      properties: { summary: { type: 'string' } },
+      required: ['summary'],
+    });
+    vi.mocked(mockConfig.getOutputFormat).mockReturnValue(OutputFormat.JSON);
+    setupMetricsMock();
+    const turn = new Turn(
+      {} as LlmChat,
+      'prompt-structured-rejected-truncated',
+    );
+    turn.finishReason = FinishReason.MAX_TOKENS;
+    mockCoreExecuteToolCall.mockResolvedValueOnce({
+      error: new Error(
+        'Your previous response was truncated due to max_tokens limit',
+      ),
+      errorType: ToolErrorType.OUTPUT_TRUNCATED,
+      resultDisplay: 'truncated structured output rejected',
+      responseParts: [
+        {
+          functionResponse: {
+            id: 'tool-structured-rejected-truncated',
+            name: ToolNames.STRUCTURED_OUTPUT,
+            response: {
+              error:
+                'Your previous response was truncated due to max_tokens limit',
+            },
+          },
+        },
+      ],
+    });
+    mockLlmClient.sendMessageStream.mockImplementationOnce(
+      (_parts, _signal, _id, options) => {
+        options.onPromptAdmitted();
+        return createStreamFromEvents(
+          [
+            {
+              type: LlmEventType.ToolCallRequest,
+              value: {
+                callId: 'tool-structured-rejected-truncated',
+                name: ToolNames.STRUCTURED_OUTPUT,
+                args: { summary: 'partial payload' },
+                isClientInitiated: false,
+                prompt_id: 'prompt-structured-rejected-truncated',
+                wasOutputTruncated: true,
+                hadIncompleteArguments: true,
+              },
+            },
+            {
+              type: LlmEventType.Finished,
+              value: {
+                reason: FinishReason.MAX_TOKENS,
+                usageMetadata: undefined,
+              },
+            },
+          ],
+          turn,
+        );
+      },
+    );
+
+    await expect(
+      runNonInteractive(
+        mockConfig,
+        mockSettings,
+        'Emit structured output',
+        'prompt-structured-rejected-truncated',
       ),
     ).resolves.toBe(1);
 

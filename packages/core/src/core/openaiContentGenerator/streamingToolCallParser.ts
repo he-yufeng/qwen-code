@@ -452,6 +452,16 @@ export class StreamingToolCallParser {
   }
 
   /**
+   * True when this call's buffered arguments did not arrive as a complete
+   * JSON object (cut short at stream end or repaired into shape).
+   */
+  areToolCallArgumentsIncomplete(index: number): boolean {
+    const buffer = this.buffers.get(index);
+    if (!buffer?.trim()) return false;
+    return !parseToolCallArguments(buffer).ok;
+  }
+
+  /**
    * Gets all completed tool calls that are ready to be emitted
    *
    * Attempts to parse accumulated buffers using multiple strategies:

@@ -5,16 +5,11 @@
  */
 
 import { ToolNames, canonicalToolName } from '../tools/tool-names.js';
+import type { ToolCallRequestInfo } from './turn.js';
 import {
   INCOMPLETE_ARGS_STRUCTURED_OUTPUT_RETRY_LOOP_DIRECTIVE,
   TRUNCATION_STRUCTURED_OUTPUT_RETRY_LOOP_DIRECTIVE,
 } from './retry-loop-directives.js';
-
-export interface IncompleteToolCallFlags {
-  name: string;
-  wasOutputTruncated?: boolean;
-  hadIncompleteArguments?: boolean;
-}
 
 export interface StructuredOutputRejection {
   rejectionMessage: string;
@@ -38,10 +33,13 @@ export const INCOMPLETE_ARGS_STRUCTURED_OUTPUT_REJECTION =
 
 /** Rejection details for an incomplete structured_output submission. */
 export function getStructuredOutputRejection(
-  request: IncompleteToolCallFlags,
+  request: Pick<
+    ToolCallRequestInfo,
+    'name' | 'wasOutputTruncated' | 'hadIncompleteArguments'
+  >,
 ): StructuredOutputRejection | undefined {
   if (
-    !(request.wasOutputTruncated || request.hadIncompleteArguments) ||
+    request.hadIncompleteArguments !== true ||
     canonicalToolName(request.name) !== ToolNames.STRUCTURED_OUTPUT
   ) {
     return undefined;

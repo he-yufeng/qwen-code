@@ -10,6 +10,7 @@ import {
   convertResponsesEventToGemini,
 } from './responses-converter.js';
 import { isFunctionCallStreamingReady } from '../streaming-tool-call-boundary.js';
+import { toolCallArgumentsWereIncomplete } from '../incomplete-tool-call-args.js';
 import { normalizeModelToolCallIds } from '../toolCallIdUtils.js';
 import { LlmEventType, Turn } from '../turn.js';
 import { StreamEventType, type LlmChat } from '../llm-chat.js';
@@ -62,6 +63,7 @@ describe('streaming tool dispatch boundary marker on response.output_item.done',
     const cases = [
       {
         label: 'malformed JSON repaired by safeJsonParse',
+        incomplete: true,
         item: {
           type: 'function_call',
           id: 'fc_bad',
@@ -72,6 +74,7 @@ describe('streaming tool dispatch boundary marker on response.output_item.done',
       },
       {
         label: 'non-object JSON array collapsed to {}',
+        incomplete: true,
         item: {
           type: 'function_call',
           id: 'fc_arr',
@@ -82,6 +85,7 @@ describe('streaming tool dispatch boundary marker on response.output_item.done',
       },
       {
         label: 'empty string arguments',
+        incomplete: false,
         item: {
           type: 'function_call',
           id: 'fc_empty',
@@ -92,6 +96,7 @@ describe('streaming tool dispatch boundary marker on response.output_item.done',
       },
       {
         label: 'custom_tool_call freeform item',
+        incomplete: false,
         item: {
           type: 'custom_tool_call',
           id: 'ct_1',
@@ -117,6 +122,10 @@ describe('streaming tool dispatch boundary marker on response.output_item.done',
         isFunctionCallStreamingReady(fc),
         `${c.label} must not be marked streaming-ready`,
       ).toBe(false);
+      expect(
+        toolCallArgumentsWereIncomplete(fc!),
+        `${c.label} incomplete-arguments marker`,
+      ).toBe(c.incomplete);
     }
   });
 

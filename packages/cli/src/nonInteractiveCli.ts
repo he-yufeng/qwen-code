@@ -2052,6 +2052,11 @@ export async function runNonInteractive(
       // truncated. The foreground truncation flag only covers the main turn,
       // so keep the supplying drain turn's finish reason alongside the payload.
       let structuredSubmissionTruncated = false;
+      // Set when the scheduler rejects a structured_output submission as
+      // truncated; keeps the headless run on the max_tokens terminal envelope
+      // instead of falling through to structured_output_missing.
+      let structuredOutputRejectedForTruncation = false;
+      let truncationError: string | undefined;
       // Captures the first ~200 chars of model-emitted plain text across
       // turns. Used only to enrich the --json-schema "produced plain
       // text" error: the user/operator gets a hint of what the model
@@ -2624,6 +2629,15 @@ export async function runNonInteractive(
                 structuredSubmission = request.args;
                 return true;
               }
+              if (
+                request.name === ToolNames.STRUCTURED_OUTPUT &&
+                response.error &&
+                response.errorType === ToolErrorType.OUTPUT_TRUNCATED
+              ) {
+                structuredOutputRejectedForTruncation = true;
+                truncationError = truncationMessage;
+                return true;
+              }
               return false;
             },
             skippedOutput: () =>
@@ -2650,7 +2664,6 @@ export async function runNonInteractive(
       // teammate id would drop every later foreground send from the ledger for
       // the rest of the run (R8-F2).
       let teammateTurnActive = false;
-      let truncationError: string | undefined;
 
       while (true) {
         // Drain pending teammate messages into the conversation.
@@ -2872,6 +2885,7 @@ export async function runNonInteractive(
           // do not decide the exit status.
           if (tracksForegroundTruncation && result.reason !== 'next_round') {
             truncationError =
+              structuredOutputRejectedForTruncation ||
               result.turn?.finishReason === 'MAX_TOKENS'
                 ? truncationMessage
                 : undefined;

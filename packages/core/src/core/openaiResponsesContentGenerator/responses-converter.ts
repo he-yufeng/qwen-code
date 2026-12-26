@@ -28,6 +28,7 @@ import type {
 } from './types.js';
 import type { InputModalities } from '../contentGenerator.js';
 import { markFunctionCallStreamingReady } from '../streaming-tool-call-boundary.js';
+import { markToolCallArgumentsIncomplete } from '../incomplete-tool-call-args.js';
 import { sanitizeMimeForPlaceholder } from '../../services/compactionInputSlimming.js';
 import { createDebugLogger } from '../../utils/debugLogger.js';
 import { safeJsonParse } from '../../utils/safeJsonParse.js';
@@ -731,6 +732,10 @@ export function convertResponsesEventToGemini(
         };
         if (cleanAuthoritativeArgs && id && name) {
           markFunctionCallStreamingReady(functionCall);
+        } else if (rawArgs.trim()) {
+          // Malformed or cut arguments were repaired into shape; keep the
+          // per-call incompleteness fact for the scheduler guards.
+          markToolCallArgumentsIncomplete([{ functionCall }]);
         }
         return makeChunkResponse(model, state, [
           {
