@@ -4386,6 +4386,62 @@ describe('AppContainer State Management', () => {
       );
     });
 
+    it('drops the worktree reminder after the active session changes', async () => {
+      const mockQueueMessage = vi.fn();
+      const sessionSpy = vi
+        .spyOn(mockConfig, 'getSessionId')
+        .mockReturnValue('session-a');
+      vi.spyOn(
+        mockConfig,
+        'consumePendingStartupWorktreeNotice',
+      ).mockReturnValue('The resumed session ran in worktree /tmp/wt-1.');
+      mockedUseLlmStream.mockReturnValue({
+        streamingState: 'idle',
+        submitQuery: vi.fn(),
+        initError: null,
+        pendingHistoryItems: [],
+        thought: null,
+        cancelOngoingRequest: vi.fn(),
+        retryLastPrompt: vi.fn(),
+        streamingResponseLengthRef: { current: 0 },
+        isReceivingContent: false,
+      });
+      mockedUseMessageQueue.mockReturnValue({
+        removeGoalTurns: vi.fn().mockReturnValue([]),
+        messageQueue: [],
+        addMessage: mockQueueMessage,
+        clearQueue: vi.fn(),
+        getQueuedMessagesText: vi.fn().mockReturnValue(''),
+        popAllMessages: vi.fn().mockReturnValue(null),
+        drainQueue: vi.fn().mockReturnValue([]),
+        popNextTurn: vi.fn().mockReturnValue(null),
+      });
+
+      render(
+        <AppContainer
+          config={mockConfig}
+          settings={mockSettings}
+          version="1.0.0"
+          initializationResult={mockInitResult}
+        />,
+      );
+      await flushConfigInitialization();
+
+      // /clear and /branch switch to a new session id without remounting.
+      sessionSpy.mockReturnValue('session-b');
+      capturedUIActions.handleFinalSubmit('fresh prompt', {
+        submittedPrompt: 'fresh prompt',
+      });
+
+      expect(mockQueueMessage).toHaveBeenCalledWith(
+        'fresh prompt',
+        false,
+        'fresh prompt',
+        false,
+      );
+      sessionSpy.mockRestore();
+    });
+
     it('preserves unchanged queue provenance across the input clear before submit', () => {
       const modelText =
         '<system-reminder>\nmanaged context\n</system-reminder>\n\nreview this';

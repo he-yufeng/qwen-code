@@ -1071,15 +1071,27 @@ export const AppContainer = (props: AppContainerProps) => {
    * model would see an INFO history item in the TUI but never receive
    * the reminder in the next API request, leaving it free to edit the
    * parent checkout. (PR #4174 review #3259975249.)
+   * Store the active session id with the notice so /clear or /branch
+   * switching sessions without remounting cannot reuse the old reminder.
    */
-  const pendingWorktreeNoticeRef = useRef<string | null>(null);
+  const pendingWorktreeNoticeRef = useRef<{
+    message: string;
+    sessionId: string;
+  } | null>(null);
+  const setPendingWorktreeNotice = useCallback(
+    (message: string | null) => {
+      pendingWorktreeNoticeRef.current =
+        message === null ? null : { message, sessionId: config.getSessionId() };
+    },
+    [config],
+  );
   // In-app /resume restores the resumed session's worktree context too
   // (#22026), so arm the same one-shot reminder from the restored notice.
   const handleResumeWorktreeContext = useCallback(
     (contextMessage: string | null) => {
-      pendingWorktreeNoticeRef.current = contextMessage;
+      setPendingWorktreeNotice(contextMessage);
     },
-    [],
+    [setPendingWorktreeNotice],
   );
   // The size guideline the model was last told about; null until the first
   // prompt, when the startup value (the one in the tool description) applies.
@@ -1247,7 +1259,10 @@ export const AppContainer = (props: AppContainerProps) => {
           { type: MessageType.INFO, text: startupWorktreeNotice },
           Date.now(),
         );
-        pendingWorktreeNoticeRef.current = startupWorktreeNotice;
+        pendingWorktreeNoticeRef.current = {
+          message: startupWorktreeNotice,
+          sessionId: config.getSessionId(),
+        };
       }
 
       const resumedSessionData = config.getResumedSessionData();
@@ -1353,7 +1368,10 @@ export const AppContainer = (props: AppContainerProps) => {
               // history item alone is UI-only — the model never sees it,
               // so without this it could resume editing the parent
               // checkout despite the user seeing the worktree path.
-              pendingWorktreeNoticeRef.current = restored.contextMessage;
+              pendingWorktreeNoticeRef.current = {
+                message: restored.contextMessage,
+                sessionId: config.getSessionId(),
+              };
             }
           } catch (error) {
             // Best-effort: failures here only affect UI hint visibility,
@@ -3532,7 +3550,14 @@ export const AppContainer = (props: AppContainerProps) => {
       // paths). Once consumed, clear the ref so subsequent prompts aren't
       // repeatedly prefixed; a skipped shell-mode submission leaves the
       // ref armed for the next model-bound prompt (#11626).
-      const worktreeNotice = pendingWorktreeNoticeRef.current;
+      const pendingWorktreeNotice = pendingWorktreeNoticeRef.current;
+      const worktreeNotice =
+        pendingWorktreeNotice?.sessionId === config.getSessionId()
+          ? pendingWorktreeNotice.message
+          : null;
+      if (pendingWorktreeNotice && !worktreeNotice) {
+        pendingWorktreeNoticeRef.current = null;
+      }
       if (
         worktreeNotice &&
         !shellModeActive &&
